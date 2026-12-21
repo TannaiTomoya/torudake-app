@@ -28,11 +28,13 @@
                     </flux:sidebar.item>
 
                     @if ($businessReady)
-                    @can('manageTasks', $navCompany)
-                        <flux:sidebar.item icon="view-columns" :href="route('company.tasks', [$navCompany, 'office'])" :current="request()->routeIs('company.tasks')" wire:navigate data-test="sidebar-tasks">
-                            タスクボード
-                        </flux:sidebar.item>
-                    @endcan
+                    @if (\Illuminate\Support\Facades\Route::has('company.tasks'))
+                        @can('manageTasks', $navCompany)
+                            <flux:sidebar.item icon="view-columns" :href="route('company.tasks', [$navCompany, 'office'])" :current="request()->routeIs('company.tasks')" wire:navigate data-test="sidebar-tasks">
+                                タスクボード
+                            </flux:sidebar.item>
+                        @endcan
+                    @endif
                     @unless ($navMembership->role->prefersOwnerHome())
                         @can('editDraft', $navCompany)
                             @php($remaining = \App\Support\RemainingCount::for($navCompany))

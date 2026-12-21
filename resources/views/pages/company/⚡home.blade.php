@@ -134,20 +134,22 @@ new #[Title('ホーム')] class extends Component {
             <a class="font-bold text-brand-ink underline underline-offset-4" wire:navigate href="{{ route('company.entries.index', [$company, 'view' => 'books']) }}">補助簿一覧</a>
         </nav>
     @endcan
-    @can('manageTasks', $company)
-        <div class="space-y-3 border-t border-line pt-5">
-            <h2 class="flex items-center gap-2 text-lg font-bold"><flux:icon.view-columns /> タスクボード</h2>
-            <div class="grid gap-3 sm:grid-cols-2">
-                @foreach (['office' => ['社内共有', '連絡・HP対応・引継ぎ'], 'accounting' => ['経理専用', '封筒・登録・書類']] as $key => [$caption, $hint])
-                    @can($key === 'office' ? 'manageTasks' : 'manageAccountingTasks', $company)
-                        @php($openTasks = app(\App\Services\OfficeTasks::class)->query($company, $key)->where('status', '!=', 'done')->count())
-                        <a wire:navigate href="{{ route('company.tasks', [$company, $key]) }}" class="flex items-center justify-between gap-2 rounded-xl border border-line p-4 hover:border-brand" data-test="home-tasks-{{ $key }}">
-                            <div><span class="font-bold">{{ $caption }}</span><p class="text-note text-ink-sub">{{ $hint }}</p></div>
-                            <span class="shrink-0 rounded-lg bg-panel px-3 py-2 text-note">未完了 <b>{{ number_format($openTasks) }}</b></span>
-                        </a>
-                    @endcan
-                @endforeach
+    @if (\Illuminate\Support\Facades\Route::has('company.tasks'))
+        @can('manageTasks', $company)
+            <div class="space-y-3 border-t border-line pt-5">
+                <h2 class="flex items-center gap-2 text-lg font-bold"><flux:icon.view-columns /> タスクボード</h2>
+                <div class="grid gap-3 sm:grid-cols-2">
+                    @foreach (['office' => ['社内共有', '連絡・HP対応・引継ぎ'], 'accounting' => ['経理専用', '封筒・登録・書類']] as $key => [$caption, $hint])
+                        @can($key === 'office' ? 'manageTasks' : 'manageAccountingTasks', $company)
+                            @php($openTasks = app(\App\Services\OfficeTasks::class)->query($company, $key)->where('status', '!=', 'done')->count())
+                            <a wire:navigate href="{{ route('company.tasks', [$company, $key]) }}" class="flex items-center justify-between gap-2 rounded-xl border border-line p-4 hover:border-brand" data-test="home-tasks-{{ $key }}">
+                                <div><span class="font-bold">{{ $caption }}</span><p class="text-note text-ink-sub">{{ $hint }}</p></div>
+                                <span class="shrink-0 rounded-lg bg-panel px-3 py-2 text-note">未完了 <b>{{ number_format($openTasks) }}</b></span>
+                            </a>
+                        @endcan
+                    @endforeach
+                </div>
             </div>
-        </div>
-    @endcan
+        @endcan
+    @endif
 </section>

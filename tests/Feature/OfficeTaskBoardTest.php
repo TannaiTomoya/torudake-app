@@ -3,8 +3,23 @@
 use App\Enums\Role;
 use App\Services\OfficeTasks;
 use App\Support\OfficeLinks;
+use Illuminate\Support\Facades\Route;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
+
+test('T64: 本番更新中に旧ルートが残っている間もホームを開ける', function (): void {
+    ['company' => $company, 'user' => $user] = createCompanyWithMember(Role::Editor);
+    $routes = Route::getRoutes();
+    $board = $routes->getByName('company.tasks');
+    $action = $board->getAction();
+    unset($action['as']);
+    $board->setAction($action);
+    $routes->refreshNameLookups();
+    expect(Route::has('company.tasks'))->toBeFalse();
+
+    $this->actingAs($user)->get(route('company.home', $company))
+        ->assertOk()->assertSee('補助簿一覧')->assertDontSee('タスクボード');
+});
 
 test('T64: 会社のボードの入口は本人の役割ごとに分ける', function (Role $role, bool $only, int $office, int $finance): void {
     ['company' => $company, 'user' => $user] = createCompanyWithMember($role, $only);
