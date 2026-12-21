@@ -4,6 +4,7 @@ use App\Models\Company;
 use App\Services\OfficeTasks;
 use App\Support\OfficeLinks;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -16,6 +17,8 @@ new #[Title('タスクボード')] class extends Component {
     ];
 
     private const COLUMNS = ['todo' => '未着手', 'doing' => '対応中', 'waiting' => '確認待ち', 'done' => '完了'];
+
+    private const CARD_FIELDS = ['id', 'title', 'kind', 'assignee', 'due_date', 'next_step', 'version'];
 
     #[Locked]
     public Company $company;
@@ -31,6 +34,9 @@ new #[Title('タスクボード')] class extends Component {
 
     #[Locked]
     public array $limits = [];
+
+    #[Locked]
+    public bool $repairsOnly = false;
 
     public string $search = '';
     public string $filter = '';
@@ -72,9 +78,52 @@ new #[Title('タスクボード')] class extends Component {
         return self::LABELS[$this->board];
     }
 
+    private function checkRepairBoard(): void
+    {
+        abort_unless($this->board === 'office', 403);
+        $this->checkBoard();
+    }
+
+    public function toggleRepairs(): void
+    {
+        $this->checkRepairBoard();
+        $this->repairsOnly = ! $this->repairsOnly;
+    }
+
+    /** 担当・期限の入力だけでは受付済みにしない。通常の絞り込みや表示件数とは独立。 */
+    #[Computed]
+    public function repairQueue(): array
+    {
+        $this->checkRepairBoard();
+        // デプロイ中はコードの更新が DB 移行より先。従来のボードは使える状態に保つ。
+        if (! Schema::hasColumn('office_tasks', 'repair_event_id')) {
+            return ['total' => null, 'cards' => collect()];
+        }
+
+        $query = app(OfficeTasks::class)->query($this->company, 'office')
+            ->whereNotNull('repair_event_id')
+            ->where('kind', 'website')
+            ->where('status', 'todo');
+
+        return [
+            'total' => $query->count(),
+            'cards' => $this->repairsOnly
+                ? $query->latest('created_at')->latest('id')->limit($this->limits['repairs'] ?? 12)->get(self::CARD_FIELDS)
+                : collect(),
+        ];
+    }
+
     #[Computed]
     public function columns(): array
     {
+        if ($this->repairsOnly) {
+            // 通常表示に戻したときもドラッグ操作ができるよう、列の DOM は維持する。
+            $columns = array_map(fn ($label) => ['label' => $label, 'total' => 0, 'cards' => collect()], self::COLUMNS);
+            $columns['todo'] = ['label' => self::COLUMNS['todo'], ...$this->repairQueue];
+
+            return $columns;
+        }
+
         $query = app(OfficeTasks::class)->query($this->company, $this->board);
         if ($this->filter !== '') {
             $query->where('kind', $this->filter);
@@ -101,7 +150,7 @@ new #[Title('タスクボード')] class extends Component {
                 'label' => $label,
                 'total' => (int) ($counts[$key] ?? 0),
                 'cards' => $items->latest('updated_at')->latest('id')->limit($this->limits[$key] ?? 12)
-                    ->get(['id', 'title', 'kind', 'assignee', 'due_date', 'next_step', 'version']),
+                    ->get(self::CARD_FIELDS),
             ];
         }
 
@@ -112,7 +161,8 @@ new #[Title('タスクボード')] class extends Component {
     {
         $this->checkBoard();
         abort_unless(isset(self::COLUMNS[$status]), 404);
-        $this->limits[$status] = ($this->limits[$status] ?? 12) + 12;
+        $key = $this->repairsOnly ? 'repairs' : $status;
+        $this->limits[$key] = ($this->limits[$key] ?? 12) + 12;
     }
 
     public function compose(string $kind): void
@@ -147,7 +197,7 @@ new #[Title('タスクボード')] class extends Component {
         $fields = $this->only(['kind', 'title', 'assignee', 'due_date', 'next_step', 'notes']);
         if ($this->editingId === null) {
             $tasks->create($this->company, $this->board, $fields);
-            $this->reset('search', 'filter', 'urgent', 'limits');
+            $this->reset('search', 'filter', 'urgent', 'limits', 'repairsOnly');
             $this->dispatch('board-notice', message: '未着手に追加しました');
         } else {
             $tasks->update($this->company, $this->board, $this->editingId, $this->version, $fields);
@@ -191,11 +241,12 @@ new #[Title('タスクボード')] class extends Component {
     $finance = $board === 'accounting';
     $kinds = $this->kinds;
     $columns = $this->columns;
+    $repairCount = $finance ? null : $this->repairQueue['total'];
     $links = OfficeLinks::for($company);
     $boardUrl = route('company.tasks', [$company, $board]);
 @endphp
 
-<section class="mx-auto max-w-screen-2xl space-y-6 text-body text-ink" data-test="task-board"
+<section class="mx-auto max-w-screen-2xl space-y-6 text-body text-ink" data-test="task-board" @if (! $dialog) wire:poll.30s.visible @endif
     x-data="taskBoard" x-on:board-notice.window="notify($event.detail.message)">
     <header class="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -223,7 +274,26 @@ new #[Title('タスクボード')] class extends Component {
             @endcan
         @endforeach
     </nav>
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    @if ($repairCount !== null)
+        <button type="button" wire:click="toggleRepairs" wire:loading.attr="disabled" wire:target="toggleRepairs"
+            aria-pressed="{{ $repairsOnly ? 'true' : 'false' }}" data-test="repair-waiting"
+            @class(['sticky top-2 z-10 flex min-h-14 w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-left font-bold shadow-sm hover:ring-2 hover:ring-brand',
+                'border-brand bg-brand-soft' => $repairCount > 0 || $repairsOnly,
+                'border-line bg-panel' => $repairCount === 0 && ! $repairsOnly])>
+            <span class="inline-flex items-center gap-2">
+                <flux:icon.inbox-arrow-down variant="mini" />
+                <span class="tabular-nums" aria-live="polite">修理の受付待ち {{ number_format($repairCount) }}件</span>
+            </span>
+            <span class="inline-flex items-center gap-1 text-ink-sub">
+                @if ($repairsOnly)
+                    <flux:icon.arrow-left variant="mini" /> 元のボードに戻る
+                @else
+                    受付待ちだけ見る <flux:icon.chevron-right variant="mini" />
+                @endif
+            </span>
+        </button>
+    @endif
+    <div @class(['flex-wrap items-center justify-between gap-3', 'hidden' => $repairsOnly, 'flex' => ! $repairsOnly])>
         <div class="flex flex-wrap gap-2">
             @foreach ($kinds as $key => $label)
                 <button type="button" wire:click="compose('{{ $key }}')" data-test="add-{{ $key }}"
@@ -244,7 +314,7 @@ new #[Title('タスクボード')] class extends Component {
             <label class="flex min-h-11 cursor-pointer items-center gap-2 px-1"><input type="checkbox" wire:model.live="urgent" class="size-4 accent-ink" />今日まで</label>
         </div>
     </div>
-    <div @if (! $dialog) wire:poll.30s.visible @endif class="flex flex-wrap items-center gap-x-5 gap-y-2 text-note text-ink-sub">
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-note text-ink-sub">
         @if ($finance)
             <span>社長と経理だけに表示。完了後も仕訳は別途保存してください。</span>
             <a wire:navigate href="{{ route('company.submit', $company) }}" class="font-bold text-brand-ink underline">写真・PDFを送る</a>
@@ -260,30 +330,38 @@ new #[Title('タスクボード')] class extends Component {
     @if (! $dialog)
         @error('task') <p role="alert" class="rounded-lg bg-ng-soft p-3 text-ng">{{ $message }}</p> @enderror
     @endif
-    <div class="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4" wire:key="task-columns-{{ $board }}">
+    <div @class(['grid items-stretch gap-4', 'sm:grid-cols-2 xl:grid-cols-4' => ! $repairsOnly]) wire:key="task-columns-{{ $board }}">
         @foreach ($columns as $status => $column)
-            <section class="flex min-w-0 flex-col rounded-2xl bg-panel p-3" wire:key="lane-{{ $status }}">
+            <section @class(['min-w-0 flex-col rounded-2xl bg-panel p-3', 'flex' => ! $repairsOnly || $status === 'todo', 'hidden' => $repairsOnly && $status !== 'todo']) wire:key="lane-{{ $status }}">
                 <header class="mb-3 flex items-center gap-2 px-1 py-1">
                     <span @class(['size-2.5 rounded-full', 'bg-muted' => $status === 'todo', 'bg-brand' => $status === 'doing', 'bg-warn' => $status === 'waiting', 'bg-ok' => $status === 'done'])></span>
-                    <h2 class="font-bold">{{ $column['label'] }}</h2>
+                    <h2 class="font-bold">{{ $repairsOnly && $status === 'todo' ? '未着手の修理相談・新着順' : $column['label'] }}</h2>
                     <span class="ml-auto text-note font-bold tabular-nums text-ink-sub">{{ number_format($column['total']) }}件</span>
                 </header>
-                <div data-lane="{{ $status }}" class="min-h-28 flex-1 space-y-3">
+                <div data-lane="{{ $status }}" @class(['min-h-28 flex-1', 'space-y-3' => ! $repairsOnly, 'grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3' => $repairsOnly])>
                     @forelse ($column['cards'] as $card)
                         @include('pages.company.tasks.card')
                     @empty
-                        <div class="flex min-h-28 items-center justify-center rounded-xl border border-dashed border-muted px-2 text-center text-note text-ink-sub">
-                            {{ $search || $filter || $urgent ? '該当なし' : 'カードはありません' }}
-                        </div>
+                        @if (! $repairsOnly || $status === 'todo')
+                            <div class="col-span-full flex min-h-28 items-center justify-center rounded-xl border border-dashed border-muted px-2 text-center text-note text-ink-sub">
+                                {{ $repairsOnly ? '受付待ちの修理相談はありません' : ($search || $filter || $urgent ? '該当なし' : 'カードはありません') }}
+                            </div>
+                        @endif
                     @endforelse
                 </div>
                 @if ($column['total'] > $column['cards']->count())
-                    <button type="button" wire:click="more('{{ $status }}')" class="mt-3 rounded-lg border border-line py-2 font-bold">さらに表示</button>
+                    <button type="button" wire:click="more('{{ $status }}')" class="mt-3 min-h-11 rounded-lg border border-line py-2 font-bold">さらに表示</button>
                 @endif
             </section>
         @endforeach
     </div>
-    <p class="text-note text-ink-sub">件名を押すと編集できます。進み具合はカード下の選択欄か、右上のつまみを別の列へドラッグして変更できます。</p>
+    <p class="text-note text-ink-sub">
+        @if ($repairsOnly)
+            件名を押すと編集できます。担当を決めた後も、進み具合を「未着手」から変更するまで受付待ちに残ります。
+        @else
+            件名を押すと編集できます。進み具合はカード下の選択欄か、右上のつまみを別の列へドラッグして変更できます。
+        @endif
+    </p>
     @include('pages.company.tasks.form')
     <div role="status" aria-live="polite" x-cloak x-show="notice" x-transition.opacity x-text="notice" class="fixed bottom-6 left-1/2 z-50 w-max max-w-full -translate-x-1/2 rounded-xl bg-ink px-5 py-3 text-paper shadow-lg"></div>
 </section>

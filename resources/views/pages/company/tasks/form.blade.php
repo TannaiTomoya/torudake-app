@@ -4,6 +4,14 @@
             <p class="text-note font-bold text-brand-ink">{{ $finance ? '経理専用' : '社内共有' }}</p>
             <h2 class="text-2xl font-bold">{{ $editingId ? 'カードを編集' : 'カードを追加' }}</h2>
         </div>
+        @if ($dialog && $editingId && $repairCount !== null)
+            <button type="button" wire:click="toggleRepairs" wire:loading.attr="disabled" wire:target="toggleRepairs"
+                aria-pressed="{{ $repairsOnly ? 'true' : 'false' }}" data-test="repair-waiting-edit"
+                class="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-lg bg-panel px-3 py-2 text-left">
+                <span class="font-bold tabular-nums">修理の受付待ち {{ number_format($repairCount) }}件</span>
+                <span class="text-note font-bold text-brand-ink underline">{{ $repairsOnly ? '閉じたら元のボードを表示' : '閉じたら受付待ちだけ表示' }}</span>
+            </button>
+        @endif
         @if ($errors->any())
             <div role="alert" class="space-y-1 rounded-lg bg-ng-soft p-3 text-ng">
                 @foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach

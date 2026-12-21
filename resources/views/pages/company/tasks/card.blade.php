@@ -6,7 +6,9 @@
          class="space-y-3 rounded-xl border border-line bg-white p-3 shadow-sm hover:border-muted">
     <div class="flex items-center justify-between">
         <span @class(['rounded-md px-2 py-1 text-note font-bold', 'bg-brand-soft text-ink' => $card->kind === 'website' || $card->kind === 'envelope', 'bg-panel text-ink-sub' => ! in_array($card->kind, ['website', 'envelope'], true)])>{{ $kinds[$card->kind] }}</span>
-        <span class="flex size-8 touch-none cursor-grab items-center justify-center rounded-md text-ink-sub hover:bg-panel" data-handle title="別の列へ移動"><flux:icon.bars-3 variant="mini" /></span>
+        @unless ($repairsOnly)
+            <span class="flex size-8 touch-none cursor-grab items-center justify-center rounded-md text-ink-sub hover:bg-panel" data-handle title="別の列へ移動"><flux:icon.bars-3 variant="mini" /></span>
+        @endunless
     </div>
     <button type="button" wire:click="edit('{{ $card->id }}')" class="block w-full space-y-2 text-left wrap-anywhere hover:underline" data-test="edit-task">
         <span class="block text-lg font-bold leading-snug">{{ $card->title }}</span>

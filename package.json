@@ -5,7 +5,8 @@
     "scripts": {
         "build": "vp build",
         "dev": "vp dev",
-        "test:frontend": "node --test tests/Frontend/*.test.js"
+        "test:frontend": "node --test tests/Frontend/*.test.js",
+        "test:delivery": "node integrations/repair/tests/repair-delivery.mjs"
     },
     "dependencies": {
         "@laravel/passkeys": "0.2.0",
@@ -27,5 +28,8 @@
     },
     "overrides": {
         "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0"
+    },
+    "devDependencies": {
+        "@electric-sql/pglite": "0.6.3"
     }
 }

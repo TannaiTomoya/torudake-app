@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,6 +14,7 @@ use Illuminate\Support\Carbon;
  *
  * @property string $id
  * @property string $company_id
+ * @property string|null $repair_event_id
  * @property string $board
  * @property string $kind
  * @property string $title
@@ -26,6 +28,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
  */
+#[Hidden(['repair_event_id'])]
 class OfficeTask extends Model
 {
     use HasUuids, SoftDeletes;
