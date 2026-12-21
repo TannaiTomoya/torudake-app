@@ -7,6 +7,7 @@ use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\OwnerReviewService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -37,9 +38,20 @@ new #[Title('仕訳')] class extends Component {
     #[Computed]
     public function entry(): JournalEntry
     {
+        abort_unless(Gate::allows('member', $this->company), 404);
+        $this->authorize('viewSources', $this->company);
+
+        $sameCompany = fn ($query) => $query->where('company_id', $this->company->id);
         /** @var JournalEntry $entry */
         $entry = $this->company->journalEntries()
-            ->with(['lines.account', 'category', 'bankAccount', 'confirmer', 'sources'])
+            ->with([
+                'lines' => fn ($lines) => $sameCompany($lines)->whereHas('account', $sameCompany),
+                'lines.account' => $sameCompany,
+                'category' => $sameCompany,
+                'bankAccount' => $sameCompany,
+                'sources' => $sameCompany,
+                'confirmer' => fn ($user) => $user->whereHas('memberships', $sameCompany),
+            ])
             ->findOrFail($this->entryId);
 
         return $entry;

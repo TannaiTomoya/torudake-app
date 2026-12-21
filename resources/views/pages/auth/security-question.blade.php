@@ -1,6 +1,6 @@
 <x-layouts::auth title="秘密の質問">
     <div class="flex flex-col gap-6">
-        <x-auth-header title="秘密の質問" description="この端末ではじめて入るとき（または30日ぶり）は、答えを聞きます。" />
+        <x-auth-header title="秘密の質問" description="あと一つです。登録した答えを入力してください。" />
 
         <form method="POST" action="{{ route('security-question.store') }}" class="flex flex-col gap-6">
             @csrf
@@ -8,7 +8,7 @@
             <flux:input
                 name="answer"
                 :label="\App\Services\SecurityAnswer::QUESTION"
-                :value="old('answer')"
+                enterkeyhint="go"
                 type="text"
                 maxlength="{{ \App\Services\SecurityAnswer::MAX_LENGTH }}"
                 required
@@ -16,7 +16,9 @@
                 autocomplete="off"
             />
 
-            <flux:checkbox name="trust_device" value="1" :checked="true" label="この端末を覚える（30日は質問しません）" data-test="trust-device" />
+            <flux:checkbox name="trust_device" value="1" :checked="session('login.security_question.trust_choice', false)" label="この端末を覚える（30日は質問しません）" data-test="trust-device" />
+
+            <p class="-mt-3 text-note text-ink-sub">共用の端末ではチェックを外してください。</p>
 
             <flux:button variant="primary" type="submit" class="w-full !h-14 !text-lg" data-test="security-question-button">
                 入る

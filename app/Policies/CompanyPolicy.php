@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\Role;
 use App\Models\Company;
 use App\Models\Membership;
 use App\Models\User;
@@ -20,6 +21,27 @@ class CompanyPolicy
     public function member(User $user, Company $company): bool
     {
         return $this->activeMembership($user, $company) !== null;
+    }
+
+    public function manageTasks(User $user, Company $company): bool
+    {
+        return $this->canManageBoard($user, $company, [Role::Owner, Role::Admin, Role::Editor]);
+    }
+
+    public function manageAccountingTasks(User $user, Company $company): bool
+    {
+        return $this->canManageBoard($user, $company, [Role::Owner, Role::Editor]);
+    }
+
+    /** @param list<Role> $roles */
+    private function canManageBoard(User $user, Company $company, array $roles): bool
+    {
+        $membership = $this->activeMembership($user, $company);
+
+        return $user->hasVerifiedEmail()
+            && $membership !== null
+            && ! $membership->submit_only
+            && in_array($membership->role, $roles, true);
     }
 
     public function viewHome(User $user, Company $company): bool

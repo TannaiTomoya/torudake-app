@@ -28,6 +28,11 @@
                     </flux:sidebar.item>
 
                     @if ($businessReady)
+                    @can('manageTasks', $navCompany)
+                        <flux:sidebar.item icon="view-columns" :href="route('company.tasks', [$navCompany, 'office'])" :current="request()->routeIs('company.tasks')" wire:navigate data-test="sidebar-tasks">
+                            タスクボード
+                        </flux:sidebar.item>
+                    @endcan
                     @unless ($navMembership->role->prefersOwnerHome())
                         @can('editDraft', $navCompany)
                             @php($remaining = \App\Support\RemainingCount::for($navCompany))
@@ -55,8 +60,11 @@
                     @endcan
 
                     @can('viewSources', $navCompany)
-                        <flux:sidebar.item icon="book-open" :href="route('company.entries.index', $navCompany)" :current="request()->routeIs('company.entries.*')" wire:navigate data-test="sidebar-entries">
+                        <flux:sidebar.item icon="book-open" :href="route('company.entries.index', $navCompany)" :current="request()->routeIs('company.entries.*') && request()->query('view') !== 'books'" wire:navigate data-test="sidebar-entries">
                             仕訳の一覧
+                        </flux:sidebar.item>
+                        <flux:sidebar.item icon="rectangle-stack" :href="route('company.entries.index', [$navCompany, 'view' => 'books'])" :current="request()->routeIs('company.entries.index') && request()->query('view') === 'books'" wire:navigate data-test="sidebar-books">
+                            補助簿一覧
                         </flux:sidebar.item>
                     @endcan
                     @can('viewTrialBalance', $navCompany)

@@ -2,6 +2,13 @@
 
 return [
 
+    // 社内ボードの外部リンク。会社が一致するときだけ使う。機密情報を URL に入れない。
+    'office' => [
+        'company_id' => env('OFFICE_COMPANY_ID'),
+        'website' => env('OFFICE_WEBSITE_URL'),
+        'space' => env('OFFICE_SPACE_URL'),
+    ],
+
     'evidence' => [
         'disk' => 'evidence',
         'retention_days' => (int) env('EVIDENCE_RETENTION_DAYS', 30),

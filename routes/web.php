@@ -71,6 +71,8 @@ Route::middleware(['auth', 'verified', 'company', 'security-answer'])
         Route::livewire('submit', 'pages::company.submit')->can('viewSubmit', 'company')->name('submit');
         Route::livewire('sources', 'pages::company.sources.index')->can('viewSources', 'company')->name('sources.index');
         Route::livewire('sources/{source}', 'pages::company.sources.show')->can('editDraft', 'company')->name('sources.show');
+        Route::livewire('tasks/{board}', 'pages::company.tasks')
+            ->whereIn('board', ['office', 'accounting'])->can('manageTasks', 'company')->name('tasks');
         Route::livewire('entries', 'pages::company.entries.index')->can('viewSources', 'company')->name('entries.index');
         Route::livewire('entries/{entry}', 'pages::company.entries.show')->can('viewSources', 'company')->name('entries.show');
         Route::livewire('owner', 'pages::company.owner')->can('viewOwner', 'company')->name('owner');

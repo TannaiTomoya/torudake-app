@@ -1,3 +1,4 @@
+import { taskBoard } from './task-board';
 import { createHeicUploads } from './heic-uploads';
 
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`).trim();
@@ -87,5 +88,6 @@ document.addEventListener('alpine:init', () => {
         },
     }));
 
+    window.Alpine.data('taskBoard', taskBoard);
     window.Alpine.data('heicUploads', createHeicUploads);
 });

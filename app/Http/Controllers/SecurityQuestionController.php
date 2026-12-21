@@ -30,6 +30,7 @@ class SecurityQuestionController extends Controller
             'user_id' => $user->id,
             'password' => hash('sha256', $user->password),
             'remember' => $remember,
+            'trust_choice' => $remember,
             'expires_at' => now()->addMinutes(self::PENDING_MINUTES)->getTimestamp(),
         ]);
     }
@@ -48,6 +49,9 @@ class SecurityQuestionController extends Controller
         if ($user === null) {
             return redirect()->route('login');
         }
+
+        // 入力をやり直しても、端末を覚えるかどうかの選択は戻さない。
+        $request->session()->put(self::PENDING_KEY.'.trust_choice', $request->boolean('trust_device'));
 
         $request->validate(
             ['answer' => ['required', 'string', 'max:'.SecurityAnswer::MAX_LENGTH]],

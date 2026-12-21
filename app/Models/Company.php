@@ -87,6 +87,14 @@ class Company extends Model
     }
 
     /**
+     * @return HasMany<OfficeTask, $this>
+     */
+    public function officeTasks(): HasMany
+    {
+        return $this->hasMany(OfficeTask::class);
+    }
+
+    /**
      * @return BelongsToMany<User, $this>
      */
     public function users(): BelongsToMany
