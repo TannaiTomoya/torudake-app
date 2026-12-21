@@ -109,6 +109,16 @@ final class RepairIntake
         return $candidates[0] === $candidates[1] ? [] : [$candidates[0], $candidates[1]];
     }
 
+    /** 通知から開く会社も、自動登録と同じ照合を通す。 */
+    public function target(): ?Company
+    {
+        try {
+            return DB::transaction(fn (): ?Company => $this->lockedTarget(), 3);
+        } catch (PDOException) {
+            return null;
+        }
+    }
+
     /** 移行後も毎回、登録先と指定会社の一致をロック中に確認する。 */
     private function lockedTarget(): ?Company
     {

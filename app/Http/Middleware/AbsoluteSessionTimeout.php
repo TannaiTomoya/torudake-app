@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\RepairWaitingLink;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -37,7 +38,10 @@ class AbsoluteSessionTimeout
                     $session->invalidate();
                     $session->regenerateToken();
 
-                    return redirect()->route('login');
+                    // 期限切れのセッションから値を引き継がず、今回開いた通知だけを記録する。
+                    return $request->routeIs('repairs.waiting')
+                        ? RepairWaitingLink::start($request)
+                        : redirect()->route('login');
                 }
 
                 if (! is_int($loginAt)) {

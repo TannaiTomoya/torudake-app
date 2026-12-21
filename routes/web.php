@@ -7,6 +7,7 @@ use App\Http\Controllers\TrainingDataExportController;
 use App\Http\Controllers\TrialBalanceDownloadController;
 use App\Http\Controllers\WorkbookDownloadController;
 use App\Models\User;
+use App\Support\RepairWaitingLink;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,6 +21,9 @@ $dispatchAuthenticatedUser = function (User $user): RedirectResponse|View {
 
     return redirect()->to($user->homeUrl());
 };
+
+Route::get('repairs/waiting', fn (Request $request) => RepairWaitingLink::start($request))
+    ->name('repairs.waiting');
 
 Route::get('health', HealthController::class)->middleware('throttle:60,1')->name('health');
 
@@ -58,7 +62,7 @@ Route::middleware(['auth', 'verified', 'security-answer'])->group(function () us
         /** @var User $user */
         $user = $request->user();
 
-        return $dispatchAuthenticatedUser($user);
+        return RepairWaitingLink::consume($request) ?? $dispatchAuthenticatedUser($user);
     })->name('dashboard');
 });
 

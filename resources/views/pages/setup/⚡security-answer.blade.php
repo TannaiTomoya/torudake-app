@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Services\SecurityAnswer;
 use App\Services\TrustedDevices;
+use App\Support\RepairWaitingLink;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -16,7 +17,7 @@ new #[Layout('layouts::auth')] #[Title('はじめの設定')] class extends Comp
     public function mount(): void
     {
         if ($this->user()->hasSecurityAnswer()) {
-            $this->redirect($this->user()->homeUrl());
+            $this->redirectAfterSetup($this->user());
         }
     }
 
@@ -41,7 +42,12 @@ new #[Layout('layouts::auth')] #[Title('はじめの設定')] class extends Comp
         }
 
         $this->reset('answer');
-        $this->redirect($user->homeUrl());
+        $this->redirectAfterSetup($user);
+    }
+
+    private function redirectAfterSetup(User $user): void
+    {
+        $this->redirect(RepairWaitingLink::pending() ? route('dashboard') : $user->homeUrl());
     }
 
     private function user(): User

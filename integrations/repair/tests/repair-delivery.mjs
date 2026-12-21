@@ -50,10 +50,23 @@ const mutations = {
   due: ['and d.next_attempt_at <= now()', ''],
   chatId: ['target := credential;', "target := credential || '&requestId=' || item.event_id::text;"],
 }
+const linkMutations = {
+  linkRole: ["if current_user <> 'postgres' then", 'if false then'],
+  linkOwner: ["and pg_catalog.pg_get_userbyid(p.proowner) = 'postgres'", ''],
+  linkInvoker: ['and not p.prosecdef', ''],
+  linkMarker: ['cardinality(string_to_array(definition, old_notice)) <> 2', 'false'],
+  linkPath: ['https://torudake-app.com/repairs/waiting', 'https://torudake-app.com/dashboard'],
+}
 const issue = process.argv[2]
-if (issue) assert.ok(Object.hasOwn(mutations, issue))
-const migration = issue ? original.replace(...mutations[issue]) : original
-if (issue) assert.notEqual(migration,original,'mutation must change a guard')
+if (issue) assert.ok(Object.hasOwn(mutations, issue) || Object.hasOwn(linkMutations, issue))
+function mutate(sql, guards) {
+  if (!Object.hasOwn(guards, issue)) return sql
+  const changed = sql.replace(...guards[issue])
+  assert.notEqual(changed,sql,'mutation must change a guard')
+  return changed
+}
+const migration = mutate(original, mutations)
+const waitingLink = mutate(source('20261221123259_kenki_repair_waiting_link.sql'), linkMutations)
 
 async function install() {
   await run(`
@@ -239,11 +252,58 @@ async function checkDelivery() {
   console.log('PASS exact payloads, HTTP statuses, destination allowlist, backoff, recovery, replay suppression')
 }
 
+async function checkWaitingLink() {
+  const worker = 'kenki_private.dispatch_repair_delivery()'
+  const originalOnly = /Expected the original repair notification worker/
+  for (const [alteration,expected] of [
+    ['set local role authenticated', /Postgres migration required/],
+    ['alter function '+worker+' owner to authenticated', originalOnly],
+    ['alter function '+worker+' security definer', originalOnly],
+  ]) {
+    await run('begin; '+alteration)
+    await assert.rejects(() => run(waitingLink), expected, alteration)
+    await run('rollback')
+  }
+
+  const jobs = await pending(), previous = await calls()
+  const schedule = await rows('select * from cron.schedule_fixture')
+  const definition = () => one(`select prosrc,proacl::text,proconfig,proowner,prosecdef
+    from pg_proc where oid='${worker}'::regprocedure`)
+  const before = await definition()
+  await run(waitingLink)
+  await assert.rejects(() => run(waitingLink), originalOnly, 'unexpected worker text must stop migration')
+  assert.deepEqual(await definition(), {...before,prosrc:before.prosrc
+    .replace('ログイン後、社内共有の「修理の受付待ち」を確認してください。','ログイン後に「修理の受付待ち」が開きます。')
+    .replace('https://torudake-app.com/dashboard','https://torudake-app.com/repairs/waiting')},
+    'only the notice and fixed link may change')
+  assert.deepEqual(await rows('select * from cron.schedule_fixture'),schedule)
+  await dispatch()
+  assert.deepEqual(await pending(),jobs,'delivered receipts unchanged')
+  assert.deepEqual(await calls(),previous,'no historical notices repeated')
+  await checkPermissions()
+
+  const fresh = {...request,request_key:crypto.randomUUID()}
+  assert.deepEqual(await send(fresh),{ok:true,duplicate:false,quote:null})
+  const receipt = await one(`select d.event_id, floor(extract(epoch from i.received_at))::bigint as timestamp,
+    to_char(i.received_at at time zone 'Asia/Tokyo', 'YYYY年MM月DD日 HH24:MI:SS') as jst
+    from public.repair_inquiries i join ${table} d using (request_key) where i.request_key=$1`, [fresh.request_key])
+  await dispatch()
+  assert.equal((await send(fresh)).duplicate,true)
+  await dispatch()
+  assert.deepEqual((await calls()).slice(previous.length).map(({serial,...c}) => c), [
+    {url:endpoint,headers:1,token:'Bearer '+token,payload:{event_id:receipt.event_id,received_at:Number(receipt.timestamp)}},
+    {url:chat,headers:0,token:null,payload:{
+      text:'HPから修理の相談が届きました。\n受付日時　'+receipt.jst+'（日本時間）\nログイン後に「修理の受付待ち」が開きます。\nhttps://torudake-app.com/repairs/waiting'}},
+  ],'one fixed waiting URL with no company, inquiry, event or customer data')
+  console.log('PASS waiting link migration / grants / delivery history / exact Chat text / no replay')
+}
+
 try {
   await install()
   await checkPermissions()
   await checkQueue()
   await checkDelivery()
+  await checkWaitingLink()
 } catch (error) {
   console.error('FAIL',issue||'baseline',error.message.slice(0,240))
   process.exitCode=1

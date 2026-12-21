@@ -54,6 +54,7 @@ new #[Title('タスクボード')] class extends Component {
         $this->company = $company;
         $this->board = $board;
         $this->checkBoard();
+        $this->repairsOnly = $board === 'office' && request()->query('repairs') === 'waiting';
         $this->kind = array_key_first(self::LABELS[$board]);
     }
 
