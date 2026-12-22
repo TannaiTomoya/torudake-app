@@ -6,6 +6,7 @@ use App\Models\SlackConnection;
 use App\Models\SlackLink;
 use App\Services\OfficeTasks;
 use Database\Factories\UserFactory;
+use Dom\HTMLDocument;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -75,6 +76,43 @@ function refreshSlackPage(TestResponse $page): TestResponse
         'calls' => [['path' => '', 'method' => '$refresh', 'params' => []]],
     ]]], ['X-Livewire' => 'true', 'Accept' => 'text/html']);
 }
+
+test('T69: 社長の登録と差し替えでログイン情報の自動入力を抑えSlackの形式を送信前に確かめる', function (bool $stored): void {
+    if ($stored) {
+        slackSettingsConnection();
+    }
+    $page = $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => now()->timestamp])
+        ->get(route('company.slack.setup', $this->company))->assertOk();
+    $document = HTMLDocument::createFromString($page->getContent(), LIBXML_NOERROR);
+    foreach ([
+        'app_id' => ['text', 'off', 'owner@example.test'],
+        'signing_secret' => ['password', 'new-password', 'login-password'],
+        'bot_token' => ['password', 'new-password', 'xoxp-wrong-type'],
+    ] as $name => [$type, $autocomplete, $invalid]) {
+        $input = $document->querySelector('input[name="'.$name.'"]');
+        expect($input->getAttribute('type'))->toBe($type)
+            ->and($input->getAttribute('autocomplete'))->toBe($autocomplete)
+            ->and($input->hasAttribute('required'))->toBeTrue()
+            ->and($input->hasAttribute('value'))->toBeFalse();
+
+        $pattern = '/\A(?:'.$input->getAttribute('pattern').')\z/';
+        expect($this->credentials[$name])->toMatch($pattern)
+            ->and($invalid)->not->toMatch($pattern);
+    }
+    Http::assertNothingSent();
+})->with([false, true]);
+
+test('T69: ログイン情報が誤入力されたときは保存もSlackへの送信もせず、入力を残さない', function (): void {
+    $setup = route('company.slack.setup', $this->company);
+    $autofill = ['app_id' => 'owner@example.test', 'signing_secret' => 'login-password', 'bot_token' => ''];
+    $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => now()->timestamp])
+        ->post($setup, $autofill)->assertRedirect($setup)
+        ->assertSessionMissingInput('app_id')->assertSessionMissingInput('signing_secret');
+    $this->get($setup)->assertSee('今回の入力は保存されていません')->assertSee('App IDが一致しません')
+        ->assertDontSee([$autofill['app_id'], $autofill['signing_secret'], '接続情報を登録済み']);
+    $this->assertDatabaseCount('slack_connections', 0);
+    Http::assertNothingSent();
+});
 
 test('T69: 登録前に開いた提出画面も会社の保存後に最新の連携状態へ移る', function (): void {
     $page = route('company.slack', $this->company);

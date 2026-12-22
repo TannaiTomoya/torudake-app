@@ -90,32 +90,48 @@ new #[Title('会社のSlack接続設定')] class extends Component {
         @endif
         <p>
             <a href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer" class="font-bold text-brand-ink underline">Slackのアプリ設定</a>
-            で「丹内建機 帳票受付」を開き、下の3項目を転記してください。署名鍵とトークンは暗号化して保管し、再表示しません。チャットやメールには貼り付けないでください。
+            で「丹内建機 帳票受付」を開き、下の3項目をコピーして貼り付けてください。署名鍵とトークンは暗号化して保管し、再表示しません。チャットやメールには貼り付けないでください。
         </p>
+        <p class="font-bold">ログイン用のメールアドレスやパスワードが自動入力されたら、消してから貼り付けてください。</p>
         {{-- 接続情報はこのフォームからサーバーにだけ送る。Livewireの状態や入力の復元に含めない。 --}}
         <form method="POST" action="{{ route('company.slack.configure', $company) }}" autocomplete="off" class="space-y-4">
             @csrf
             <input type="hidden" name="revision" value="{{ $setup['revision'] }}">
             <fieldset class="space-y-4">
                 <legend class="font-bold text-ink-sub">Basic Information → App Credentials</legend>
-                <label class="block space-y-2">
-                    <span class="block font-bold">App ID（アプリID）</span>
-                    <input name="app_id" required spellcheck="false" autocapitalize="off" autocomplete="off"
-                           class="block min-h-11 w-full rounded-lg border border-muted px-3">
-                </label>
-                <label class="block space-y-2">
-                    <span class="block font-bold">Signing Secret（署名鍵）</span>
-                    <input type="password" name="signing_secret" required autocomplete="off"
-                           class="block min-h-11 w-full rounded-lg border border-muted px-3">
-                </label>
+                <div class="space-y-2">
+                    <label for="slack-app" class="block font-bold">App ID（アプリID）</label>
+                    <input id="slack-app" type="text" name="app_id" required pattern="A[A-Z0-9]{2,39}"
+                           spellcheck="false" autocapitalize="off" autocomplete="off" data-1p-ignore data-lpignore="true"
+                           placeholder="Aで始まるID" aria-describedby="slack-app-error"
+                           class="peer block min-h-11 w-full rounded-lg border border-muted px-3">
+                    <p id="slack-app-error" role="alert" class="hidden text-ng peer-[:invalid:not(:placeholder-shown)]:block peer-user-invalid:block">
+                        Aで始まる半角英大文字と数字のApp IDを貼り付けてください。
+                    </p>
+                </div>
+                <div class="space-y-2">
+                    <label for="slack-signing" class="block font-bold">Signing Secret（署名鍵）</label>
+                    <input id="slack-signing" type="password" name="signing_secret" required pattern="[a-f0-9]{32}"
+                           autocomplete="new-password" data-1p-ignore data-lpignore="true"
+                           placeholder="32文字の署名鍵" aria-describedby="slack-signing-error"
+                           class="peer block min-h-11 w-full rounded-lg border border-muted px-3">
+                    <p id="slack-signing-error" role="alert" class="hidden text-ng peer-[:invalid:not(:placeholder-shown)]:block peer-user-invalid:block">
+                        Signing Secretを32文字すべて貼り付けてください。使える文字は0〜9と小文字のa〜fです。
+                    </p>
+                </div>
             </fieldset>
             <fieldset class="space-y-4">
                 <legend class="font-bold text-ink-sub">OAuth &amp; Permissions</legend>
-                <label class="block space-y-2">
-                    <span class="block font-bold">Bot User OAuth Token（ボットトークン）</span>
-                    <input type="password" name="bot_token" required autocomplete="off"
-                           class="block min-h-11 w-full rounded-lg border border-muted px-3">
-                </label>
+                <div class="space-y-2">
+                    <label for="slack-bot" class="block font-bold">Bot User OAuth Token（ボットトークン）</label>
+                    <input id="slack-bot" type="password" name="bot_token" required pattern="xoxb-[A-Za-z0-9_\-]{1,507}"
+                           autocomplete="new-password" data-1p-ignore data-lpignore="true"
+                           placeholder="xoxb-で始まるトークン" aria-describedby="slack-bot-error"
+                           class="peer block min-h-11 w-full rounded-lg border border-muted px-3">
+                    <p id="slack-bot-error" role="alert" class="hidden text-ng peer-[:invalid:not(:placeholder-shown)]:block peer-user-invalid:block">
+                        xoxb-で始まるBot User OAuth Tokenを最後まで貼り付けてください。
+                    </p>
+                </div>
             </fieldset>
             @if ($setup['stored'])
                 <label class="flex items-center gap-3">
