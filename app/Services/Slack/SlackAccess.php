@@ -30,7 +30,12 @@ final class SlackAccess
     public function matches(string $team, string $app): bool
     {
         return hash_equals((string) config('slack.team_digest'), hash('sha256', $team))
-            && hash_equals((string) config('slack.app_digest'), hash('sha256', $app));
+            && $this->matchesApp($app);
+    }
+
+    public function matchesApp(string $app): bool
+    {
+        return hash_equals((string) config('slack.app_digest'), hash('sha256', $app));
     }
 
     /** DBトランザクション内で指定先と接続世代を照合する。 */
@@ -47,6 +52,32 @@ final class SlackAccess
         $connection = $query->lockForUpdate()->first();
 
         return $connection && $this->matches($connection->team_id, $connection->app_id) ? $connection : null;
+    }
+
+    public static function revision(?SlackConnection $connection): string
+    {
+        return $connection ? hash('sha256', $connection->id) : '';
+    }
+
+    /**
+     * 保存の有無と利用可否の差は、再認証した社長の設定画面だけに出す。
+     *
+     * @return array{stored:bool,connected:bool,revision:string,events_url:?string}
+     */
+    public function setupStatus(Company $company): array
+    {
+        return DB::transaction(function () use ($company): array {
+            $this->actor($company, true);
+            $current = $this->current();
+            $stored = $current ?? SlackConnection::query()->where('company_id', $company->id)->lockForUpdate()->first();
+
+            return [
+                'stored' => $stored !== null,
+                'connected' => $current !== null,
+                'revision' => self::revision($stored),
+                'events_url' => $current ? 'https://api.slack.com/apps/'.rawurlencode($current->app_id).'/event-subscriptions' : null,
+            ];
+        });
     }
 
     /** @return array{connected:bool,linked:bool,code:?string,app_id:?string,team_id:?string} */
@@ -78,8 +109,8 @@ final class SlackAccess
         $member = $user->memberships()->where('company_id', $company->id)->whereNull('disabled_at')->lockForUpdate()->firstOrFail();
         abort_unless($user->hasVerifiedEmail(), 403);
         Gate::forUser($user)->authorize($owner ? 'manageSlack' : 'submit', $company);
-        if ($owner) {
-            abort_if(now()->getTimestamp() - (int) session('auth.password_confirmed_at', 0) > (int) config('auth.password_timeout'), 403);
+        if ($owner && now()->getTimestamp() - (int) session('auth.password_confirmed_at', 0) > (int) config('auth.password_timeout')) {
+            abort(redirect()->guest(route('password.confirm')));
         }
 
         return [$user, $member];

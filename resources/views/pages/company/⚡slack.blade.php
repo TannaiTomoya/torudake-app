@@ -34,7 +34,9 @@ new #[Title('Slackで送る')] class extends Component {
     $code = $status['code'];
 @endphp
 
-<section class="mx-auto max-w-lg space-y-6 p-4 text-body text-ink">
+<section class="mx-auto max-w-lg space-y-6 p-4 text-body text-ink"
+         x-data x-on:pageshow.window="if ($event.persisted) window.location.reload()"
+         @if (! $status['connected']) wire:poll.20s.visible @endif>
     <header class="space-y-3 border-b border-line pb-4">
         <a href="{{ route('company.submit', $company) }}" class="inline-flex min-h-11 items-center gap-2 font-bold text-ink-sub hover:underline">
             <flux:icon.arrow-left variant="mini" /> レシートを送る
@@ -48,8 +50,14 @@ new #[Title('Slackで送る')] class extends Component {
     @endif
 
     @if (! $status['connected'])
-        <p class="rounded-xl bg-panel p-4">会社のSlack接続を準備中です。今は「レシートを送る」から写真やPDFを送ってください。</p>
+        <div role="status" class="space-y-2 rounded-xl bg-panel p-4">
+            <h2 class="text-lg font-bold">会社のSlack接続を準備中です</h2>
+            <p>この会社で利用できる接続情報が見つかりません。今は「レシートを送る」から写真やPDFを送ってください。</p>
+            <p class="text-ink-sub">この画面を開いている間は20秒ごとに確認します。</p>
+            <a href="{{ route('company.slack', $company) }}" class="inline-flex min-h-11 items-center font-bold underline">今すぐ接続状態を確認</a>
+        </div>
     @else
+        <p class="font-bold text-ok">会社の接続情報を登録済み</p>
         @if ($status['linked'])
             <div class="space-y-3">
                 <h2 class="flex items-center gap-2 font-bold text-ok"><flux:icon.check-circle /> 連携済み</h2>
@@ -80,7 +88,8 @@ new #[Title('Slackで送る')] class extends Component {
                         'text-ink-sub underline' => $code,
                     ])>{{ $code ? 'コードを再発行' : '連携コードを発行' }}</button>
                 </form>
-                <p>ボットから連携完了の返信が届いたら、同じDMに写真かPDFを送ってください。</p>
+                <p>ボットから連携完了の返信が届いたら、同じDMに写真かPDFを送ってください。連携前の添付は取り込まれません。</p>
+                <a href="{{ route('company.slack', $company) }}" class="inline-flex min-h-11 items-center font-bold underline">本人の連携状態を確認</a>
             </div>
         @endif
 

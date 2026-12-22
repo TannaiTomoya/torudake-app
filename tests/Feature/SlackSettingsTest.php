@@ -5,6 +5,7 @@ use App\Models\Membership;
 use App\Models\SlackConnection;
 use App\Models\SlackLink;
 use App\Services\OfficeTasks;
+use Database\Factories\UserFactory;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -29,10 +30,17 @@ beforeEach(function (): void {
         'bot_token' => 'xoxb-'.bin2hex(random_bytes(20)),
     ];
     $this->team = 'TTEST';
+    $this->expireDuringCheck = false;
     Http::preventStrayRequests();
-    Http::fake(['https://slack.com/api/auth.test' => fn () => Http::response([
-        'ok' => true, 'team_id' => $this->team, 'bot_id' => 'BTEST', 'user_id' => 'UBOT',
-    ], 200, ['x-oauth-scopes' => 'chat:write,files:read,im:history'])]);
+    Http::fake(['https://slack.com/api/auth.test' => function () {
+        if ($this->expireDuringCheck) {
+            $this->travel((int) config('auth.password_timeout') + 1)->seconds();
+        }
+
+        return Http::response([
+            'ok' => true, 'team_id' => $this->team, 'bot_id' => 'BTEST', 'user_id' => 'UBOT',
+        ], 200, ['x-oauth-scopes' => 'chat:write,files:read,im:history']);
+    }]);
 });
 
 /** 設定の事前状態だけを用意し、試験対象の操作とは独立させる。 */
@@ -68,6 +76,85 @@ function refreshSlackPage(TestResponse $page): TestResponse
     ]]], ['X-Livewire' => 'true', 'Accept' => 'text/html']);
 }
 
+test('T69: 登録前に開いた提出画面も会社の保存後に最新の連携状態へ移る', function (): void {
+    $page = route('company.slack', $this->company);
+    $setup = route('company.slack.setup', $this->company);
+    $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $open = $this->get($page)->assertOk()->assertSee('wire:poll.20s.visible', false);
+    $this->get($setup)->assertSee('帳簿に接続情報が保存されていません')->assertDontSee('接続情報を登録済み');
+    $this->post($setup, $this->credentials)->assertRedirect($setup);
+    $this->get($setup)->assertSee('接続情報を登録済み')->assertDontSee('帳簿に接続情報が保存されていません');
+    $refreshed = refreshSlackPage($open)->assertOk();
+    expect($refreshed->json('components.0.effects.html'))->toContain('連携コードを発行')->not->toContain('準備中');
+    $this->post(route('company.slack.issue', $this->company))->assertRedirect($page);
+    $this->get($page)->assertSee('data-test="slack-code"', false)->assertDontSee('wire:poll', false);
+});
+
+test('T69: 入力中に再認証の期限が切れたときは未保存を伝え秘密を保持せず社長用の設定に戻す', function (): void {
+    $setup = route('company.slack.setup', $this->company);
+    $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => 0])
+        ->from(route('company.slack', $this->company))
+        ->post($setup, $this->credentials)->assertRedirect(route('password.confirm'))
+        ->assertSessionMissingInput('bot_token')->assertSessionMissingInput('signing_secret');
+    $this->get(route('password.confirm'))->assertSee('接続情報は保存されていません')
+        ->assertDontSee([$this->credentials['signing_secret'], $this->credentials['bot_token']]);
+    $this->post(route('password.confirm.store'), ['password' => UserFactory::DEV_PASSWORD])->assertRedirect($setup);
+    $this->get($setup)->assertOk()->assertSee('帳簿に接続情報が保存されていません');
+    $this->assertDatabaseCount('slack_connections', 0);
+    Http::assertNothingSent();
+});
+
+test('T69: 接続先の不一致を再認証した社長だけに示し本人連携と差し替えはしない', function (): void {
+    $connection = slackSettingsConnection();
+    $connection->forceFill(['team_id' => 'TOTHER'])->save();
+    $link = slackSettingsLink($connection, $this->member);
+    $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->get(route('company.slack.setup', $this->company))
+        ->assertSee('保存済みの接続先が一致しません')->assertSee('接続情報を差し替える')
+        ->assertDontSee(['接続情報を登録済み', 'TOTHER', '帳簿に接続情報が保存されていません']);
+    ['user' => $editor] = createCompanyWithMember(Role::Editor, company: $this->company);
+    $this->actingAs($editor)->get(route('company.slack', $this->company))
+        ->assertSee('準備中')->assertDontSee(['保存済みの接続先が一致しません', 'TOTHER', '連携コードを発行']);
+    $this->get(route('company.slack.setup', $this->company))->assertForbidden();
+    expect(SlackLink::query()->sole()->id)->toBe($link->id);
+    Http::assertNothingSent();
+});
+
+test('T69: 登録失敗は原因を表示し以前の接続と今回の保存結果を区別する', function (): void {
+    $old = slackSettingsConnection();
+    $this->team = 'TWRONG';
+    $setup = route('company.slack.setup', $this->company);
+    $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => now()->timestamp])
+        ->post($setup, ['revision' => hash('sha256', $old->id)] + $this->credentials)->assertRedirect($setup);
+    $this->get($setup)->assertSee(['ワークスペースが一致しません', '以前の接続情報を使用中です'])
+        ->assertDontSee(['接続情報を登録しました', 'TWRONG', $this->credentials['signing_secret'], $this->credentials['bot_token']]);
+    expect(SlackConnection::query()->sole()->id)->toBe($old->id);
+});
+
+test('T69: Slackへの接続確認中に再認証が切れたら保存せず再確認へ戻す', function (): void {
+    $this->expireDuringCheck = true;
+    $setup = route('company.slack.setup', $this->company);
+    $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => now()->timestamp])
+        ->post($setup, $this->credentials)->assertRedirect(route('password.confirm'))
+        ->assertSessionHas('url.intended', $setup);
+    Http::assertSentCount(1);
+    $this->assertDatabaseCount('slack_connections', 0);
+    $this->get(route('password.confirm'))->assertSee('接続情報は保存されていません');
+});
+
+test('T69: 古い設定画面からは新しい接続も社員の連携も消せない', function (string $operation, string $revision): void {
+    $current = slackSettingsConnection();
+    $link = slackSettingsLink($current, $this->member);
+    $setup = route('company.slack.setup', $this->company);
+    $this->actingAs($this->owner)->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->get($setup)->assertSee('name="revision" value="'.hash('sha256', $current->id).'"', false);
+    $this->post(route('company.slack.'.$operation, $this->company), ['revision' => $revision] + $this->credentials)
+        ->assertRedirect($setup);
+    $this->get($setup)->assertSee('別の画面で接続情報が変更されました');
+    expect(SlackConnection::query()->sole()->id)->toBe($current->id)
+        ->and(SlackLink::query()->sole()->id)->toBe($link->id);
+})->with([['configure', ''], ['configure', 'old'], ['stop', ''], ['stop', 'old']]);
+
 test('T69: 再認証した社長だけが接続を登録・差し替え・停止でき、秘密は暗号化して再表示しない', function (): void {
     $page = route('company.slack', $this->company);
     $setup = route('company.slack.setup', $this->company);
@@ -92,13 +179,13 @@ test('T69: 再認証した社長だけが接続を登録・差し替え・停止
     }
 
     slackSettingsLink($first, $this->member);
-    $changed = [...$this->credentials, 'signing_secret' => bin2hex(random_bytes(16))];
+    $changed = [...$this->credentials, 'signing_secret' => bin2hex(random_bytes(16)), 'revision' => hash('sha256', $first->id)];
     $this->post($save, $changed)->assertRedirect($setup);
     $second = SlackConnection::query()->sole();
     expect($second->id)->not->toBe($first->id)->and($second->signing_secret)->toBe($changed['signing_secret']);
     $this->assertDatabaseCount('slack_links', 0);
     slackSettingsLink($second, $this->member);
-    $this->post(route('company.slack.stop', $this->company))->assertRedirect($setup);
+    $this->post(route('company.slack.stop', $this->company), ['revision' => hash('sha256', $second->id)])->assertRedirect($setup);
     $this->assertDatabaseCount('slack_connections', 0);
     $this->assertDatabaseCount('slack_links', 0);
 });
@@ -107,7 +194,7 @@ test('T69: 別ワークスペースや不正な入力は既存の接続と連携
     $connection = slackSettingsConnection();
     $link = slackSettingsLink($connection, $this->member);
     $original = $connection->fresh()->getRawOriginal();
-    $data = $this->credentials;
+    $data = ['revision' => hash('sha256', $connection->id)] + $this->credentials;
     if ($field === 'team') {
         $this->team = 'TOTHER';
         $data['team_id'] = 'TTEST';

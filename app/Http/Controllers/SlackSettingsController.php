@@ -16,12 +16,11 @@ final class SlackSettingsController extends Controller
     public function configure(#[SensitiveParameter] Request $request, Company $company): RedirectResponse
     {
         // 標準の入力再表示・クエリ文字列からの取得を避ける。
-        $saved = $this->settings->configure($company,
-            $this->field($request, 'app_id'), $this->field($request, 'signing_secret'), $this->field($request, 'bot_token'));
+        $error = $this->settings->configure($company,
+            $this->field($request, 'app_id'), $this->field($request, 'signing_secret'), $this->field($request, 'bot_token'),
+            $this->field($request, 'revision'));
 
-        return to_route('company.slack.setup', $company)->with('slack_message', $saved
-            ? '接続情報を登録しました。Slackの受信URLを検証してください。'
-            : '登録できませんでした。専用アプリのID・署名鍵・ボットトークンとワークスペースを確認してください。');
+        return to_route('company.slack.setup', $company)->with('slack_setup_error', $error);
     }
 
     private function field(#[SensitiveParameter] Request $request, string $name): string
@@ -31,9 +30,9 @@ final class SlackSettingsController extends Controller
         return is_string($value) ? trim($value) : '';
     }
 
-    public function stop(Company $company): RedirectResponse
+    public function stop(Request $request, Company $company): RedirectResponse
     {
-        $this->settings->stop($company);
+        $this->settings->stop($company, $this->field($request, 'revision'));
         session()->forget('slack_code');
 
         return to_route('company.slack.setup', $company)->with('slack_message', '会社のSlack受付を停止しました。');

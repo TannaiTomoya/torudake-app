@@ -14,25 +14,35 @@ final class SlackSettings
 {
     public function __construct(private readonly SlackAccess $access, private readonly SlackClient $client) {}
 
-    public function configure(Company $company, string $app, #[SensitiveParameter] string $secret, #[SensitiveParameter] string $token): bool
+    /** 保存成功時はnull。失敗時は入力値もSlackの生の応答も含まない案内を返す。 */
+    public function configure(Company $company, string $app, #[SensitiveParameter] string $secret, #[SensitiveParameter] string $token, string $revision): ?string
     {
         DB::transaction(fn () => $this->access->actor($company, true));
-        if (! preg_match('/\AA[A-Z0-9]{2,39}\z/', $app) || ! preg_match('/\A[a-f0-9]{32}\z/', $secret) || strlen($token) > 512) {
-            return false;
+        if (! preg_match('/\AA[A-Z0-9]{2,39}\z/', $app) || ! $this->access->matchesApp($app)) {
+            return '専用アプリのApp IDが一致しません。Basic Information の App ID を確認してください。';
+        }
+        if (! preg_match('/\A[a-f0-9]{32}\z/', $secret)) {
+            return 'Signing Secret の形式が違います。Basic Information の Signing Secret を確認してください。';
+        }
+        if (strlen($token) > 512 || ! str_starts_with($token, 'xoxb-')) {
+            return 'OAuth & Permissions の Bot User OAuth Token を確認してください。';
         }
         try {
             $identity = $this->client->identify($token);
         } catch (RuntimeException) {
-            return false;
+            return 'Slackと通信できませんでした。少し待ってから再度お試しください。';
         }
-        if (! $identity || ! $this->access->matches($identity['team_id'], $app)) {
-            return false;
+        if (! $identity) {
+            return 'ボットの認証または権限の照合に失敗しました。Bot User OAuth Token と権限（chat:write、files:read、im:history）を確認してください。';
+        }
+        if (! $this->access->matches($identity['team_id'], $app)) {
+            return 'ワークスペースが一致しません。会社の専用アプリのトークンを確認してください。';
         }
 
-        return DB::transaction(function () use ($company, $identity, $app, $secret, $token): bool {
+        DB::transaction(function () use ($company, $identity, $app, $secret, $token, $revision): void {
             [$owner] = $this->access->actor($company, true);
             // 新しい接続IDを発行し、古いコードと処理待ちの提出を引き継がない。
-            SlackConnection::query()->where('company_id', $company->id)->lockForUpdate()->first()?->delete();
+            $this->lockDisplayedConnection($company, $revision)?->delete();
             $connection = new SlackConnection;
             $connection->company_id = $company->id;
             $connection->team_id = $identity['team_id'];
@@ -40,18 +50,31 @@ final class SlackSettings
             $connection->app_id = $app;
             $connection->signing_secret = $secret;
             $connection->bot_token = $token;
-            $connection->save();
+            if (! $connection->save() || ! $this->access->current($connection->id)) {
+                abort(to_route('company.slack.setup', $company)->with('slack_setup_error', '保存結果を確認できなかったため、変更を取り消しました。'));
+            }
             AuditLog::record($owner, 'slack.configured', $connection);
-
-            return true;
         });
+
+        return null;
     }
 
-    public function stop(Company $company): void
+    /** 再認証と会社の照合後に呼ぶ。フォームの値で接続を検索しない。 */
+    private function lockDisplayedConnection(Company $company, string $revision): ?SlackConnection
     {
-        DB::transaction(function () use ($company): void {
+        $connection = SlackConnection::query()->where('company_id', $company->id)->lockForUpdate()->first();
+        if (! hash_equals(SlackAccess::revision($connection), $revision)) {
+            abort(to_route('company.slack.setup', $company)->with('slack_setup_error', '別の画面で接続情報が変更されました。現在の設定をご確認ください。'));
+        }
+
+        return $connection;
+    }
+
+    public function stop(Company $company, string $revision): void
+    {
+        DB::transaction(function () use ($company, $revision): void {
             [$owner] = $this->access->actor($company, true);
-            $connection = SlackConnection::query()->where('company_id', $company->id)->lockForUpdate()->first();
+            $connection = $this->lockDisplayedConnection($company, $revision);
             if ($connection) {
                 AuditLog::record($owner, 'slack.stopped', $connection);
                 $connection->delete();

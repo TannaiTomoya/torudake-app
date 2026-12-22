@@ -32,9 +32,13 @@ new #[Title('会社のSlack接続設定')] class extends Component {
     }
 }; ?>
 
-@php($connected = app(SlackAccess::class)->status($company)['connected'])
+@php
+    $setup = app(SlackAccess::class)->setupStatus($company);
+    $error = session('slack_setup_error');
+@endphp
 
-<section class="mx-auto max-w-2xl space-y-6 p-4 text-body text-ink">
+<section class="mx-auto max-w-2xl space-y-6 p-4 text-body text-ink"
+         x-data x-on:pageshow.window="if ($event.persisted) window.location.reload()">
     <header class="space-y-3 border-b border-line pb-4">
         <a href="{{ route('company.slack', $company) }}" class="inline-flex min-h-11 items-center gap-2 font-bold text-ink-sub hover:underline">
             <flux:icon.arrow-left variant="mini" /> Slackで送る
@@ -43,24 +47,35 @@ new #[Title('会社のSlack接続設定')] class extends Component {
         <h1 class="text-2xl font-bold">会社のSlack接続設定</h1>
     </header>
 
-    @if (session('slack_message'))
+    @if ($error)
+        <p role="alert" class="rounded-xl bg-warn-soft p-4 font-bold text-warn">今回の入力は保存されていません。{{ $error }}</p>
+    @elseif (session('slack_message'))
         <p role="status" class="rounded-xl bg-panel p-4 font-bold">{{ session('slack_message') }}</p>
     @endif
 
-    @if ($connected)
+    @if ($setup['connected'])
         <section class="space-y-2 rounded-xl bg-panel p-4">
-            <h2 class="flex items-center gap-2 font-bold text-ok"><flux:icon.check-circle /> 接続情報を登録済み</h2>
-            <p>Slackのアプリ設定で「App Manifest」を開き、下記の受信URLを検証（Verify）してください。</p>
+            <h2 class="flex items-center gap-2 font-bold text-ok">
+                <flux:icon.check-circle /> {{ $error ? '以前の接続情報を使用中です' : '接続情報を登録済み' }}
+            </h2>
+            <p>帳簿に保存した会社と専用アプリが一致しています。次はSlackの「Event Subscriptions」で受信URLを確認します。</p>
             <code class="block select-all font-bold wrap-anywhere" data-test="slack-event-url">https://torudake-app.com/api/slack/events</code>
-            <p>確認できたら「Slackで送る」に戻り、自分のSlackと連携します。</p>
-            <a href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center gap-2 font-bold text-brand-ink underline">
-                Slackのアプリ設定を開く <flux:icon.arrow-top-right-on-square variant="mini" />
+            <p>「Retry」があれば押してください。「Verified」と表示されたら「Slackで送る」で本人連携を確認します。</p>
+            <a href="{{ $setup['events_url'] }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center gap-2 font-bold text-brand-ink underline">
+                Slackで受信URLを確認 <flux:icon.arrow-top-right-on-square variant="mini" />
             </a>
+            <a href="{{ route('company.slack', $company) }}" class="flex min-h-11 items-center font-bold underline">Slackで送る（本人連携）</a>
+        </section>
+    @elseif ($setup['stored'])
+        <section role="alert" class="space-y-2 rounded-xl bg-warn-soft p-4 text-warn">
+            <h2 class="font-bold">保存済みの接続先が一致しません</h2>
+            <p>指定のワークスペースまたはアプリと異なるため受付を停止しています。差し替えの前に、専用アプリの設定を確認してください。</p>
         </section>
     @else
         <section class="space-y-3">
-            <h2 class="text-lg font-bold">1. 会社のSlackで専用アプリを確認</h2>
-            <p>会社のSlackで専用アプリを作成済みです。アプリ一覧で「丹内建機 帳票受付」を選んでください。</p>
+            <h2 class="text-lg font-bold">帳簿に接続情報が保存されていません</h2>
+            <p>会社のSlackで専用アプリを作成した後に、帳簿への登録が必要です。すでにインストールしている場合は作り直す必要はありません。</p>
+            <p>1. Slackのアプリ一覧で「丹内建機 帳票受付」を選んでください。</p>
             <a href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer"
                class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-ink px-4 font-bold hover:bg-panel">
                 Slackのアプリ一覧を開く <flux:icon.arrow-top-right-on-square variant="mini" />
@@ -68,9 +83,9 @@ new #[Title('会社のSlack接続設定')] class extends Component {
         </section>
     @endif
 
-    <details class="space-y-4 rounded-xl border border-line p-4" @if (! $connected) open @endif>
-        <summary class="cursor-pointer text-lg font-bold">{{ $connected ? '接続情報を差し替える' : '2. 接続情報を登録' }}</summary>
-        @if ($connected)
+    <details class="space-y-4 rounded-xl border border-line p-4" @if (! $setup['stored']) open @endif>
+        <summary class="cursor-pointer text-lg font-bold">{{ $setup['stored'] ? '接続情報を差し替える' : '2. 接続情報を登録' }}</summary>
+        @if ($setup['stored'])
             <p class="rounded-lg bg-warn-soft p-3 font-bold text-warn">差し替えると、全社員の連携が解除され、処理待ちの帳票は受け付けられません。各自の再連携が必要です。</p>
         @endif
         <p>
@@ -80,6 +95,7 @@ new #[Title('会社のSlack接続設定')] class extends Component {
         {{-- 接続情報はこのフォームからサーバーにだけ送る。Livewireの状態や入力の復元に含めない。 --}}
         <form method="POST" action="{{ route('company.slack.configure', $company) }}" autocomplete="off" class="space-y-4">
             @csrf
+            <input type="hidden" name="revision" value="{{ $setup['revision'] }}">
             <fieldset class="space-y-4">
                 <legend class="font-bold text-ink-sub">Basic Information → App Credentials</legend>
                 <label class="block space-y-2">
@@ -101,23 +117,24 @@ new #[Title('会社のSlack接続設定')] class extends Component {
                            class="block min-h-11 w-full rounded-lg border border-muted px-3">
                 </label>
             </fieldset>
-            @if ($connected)
+            @if ($setup['stored'])
                 <label class="flex items-center gap-3">
                     <input type="checkbox" required class="size-5 shrink-0">
                     全社員の再連携が必要になることを確認しました
                 </label>
             @endif
             <button type="submit" class="min-h-11 w-full rounded-xl bg-ink px-4 py-3 font-bold text-paper">
-                {{ $connected ? '接続情報を差し替える' : '接続情報を登録' }}
+                {{ $setup['stored'] ? '接続情報を差し替える' : '接続情報を登録' }}
             </button>
         </form>
     </details>
 
-    @if ($connected)
+    @if ($setup['stored'])
         <details class="border-t border-line pt-4">
             <summary class="cursor-pointer font-bold text-ng">会社の接続を停止する</summary>
             <form method="POST" action="{{ route('company.slack.stop', $company) }}" class="mt-3 space-y-4">
                 @csrf
+                <input type="hidden" name="revision" value="{{ $setup['revision'] }}">
                 <p>全社員の連携を解除し、処理待ちの帳票の取り込みを止めます。受付済みの帳票とタスクは残ります。</p>
                 <label class="flex items-center gap-3">
                     <input type="checkbox" required class="size-5 shrink-0">
@@ -129,7 +146,7 @@ new #[Title('会社のSlack接続設定')] class extends Component {
     @else
         <section class="space-y-2">
             <h2 class="text-lg font-bold">3. Slackで受信URLを検証</h2>
-            <p>登録が済んだら、Slack側の「App Manifest」で受信URLを確認します。次の画面に手順が表示されます。</p>
+            <p>帳簿に保存できたら、この画面にSlackの受信URLと検証手順が表示されます。</p>
         </section>
     @endif
 </section>
