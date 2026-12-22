@@ -15,7 +15,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Livewire;
-use ZipArchive;
 
 // #68：資金繰り表。名前・日付・金額はすべて架空
 

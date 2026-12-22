@@ -46,7 +46,7 @@ final class SlackClient
     }
 
     /** 受信イベント中のURLは使わない。成功時の一時ファイルは呼び出し側がfinallyで削除する。 */
-    public function download(#[SensitiveParameter] string $token, string $team, string $sender, string $fileId): ?UploadedFile
+    public function download(#[SensitiveParameter] string $token, string $team, string $sender, string $fileId, ?SlackFirstShare $firstShare = null): ?UploadedFile
     {
         if (! preg_match('/\AT[A-Z0-9]+\z/', $team)
             || ! preg_match('/\A[UW][A-Z0-9]+\z/', $sender)
@@ -64,12 +64,9 @@ final class SlackClient
             || ($file['file_access'] ?? 'visible') !== 'visible') {
             return null;
         }
-        foreach (['user_team', 'source_team', 'team_id', 'team'] as $field) {
-            if (array_key_exists($field, $file) && $file[$field] !== $team) {
-                return null;
-            }
+        if (! SlackFirstShare::sameTeam($file, $team) || ($firstShare && ! $firstShare->matches($file, $team, $sender))) {
+            return null;
         }
-
         $size = $file['size'] ?? null;
         $url = $file['url_private_download'] ?? $file['url_private'] ?? null;
         if (! is_int($size) || $size < 1 || $size > self::MAX_BYTES

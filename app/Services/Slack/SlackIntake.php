@@ -75,17 +75,14 @@ final class SlackIntake
             || ($payload['team_id'] ?? null) !== $connection->team_id
             || ($payload['api_app_id'] ?? null) !== $connection->app_id
             || ($payload['is_ext_shared_channel'] ?? false) !== false
+            || ($event['is_ext_shared_channel'] ?? false) !== false
+            || ! SlackFirstShare::sameTeam($event, $connection->team_id)
             || ! is_string($id) || ! preg_match('/\AEv[A-Za-z0-9]{1,64}\z/', $id)
             || $posted > now()->getTimestamp() + 300 || min($posted, $at) < ($connection->created_at?->getTimestamp() ?? PHP_INT_MAX) || $at > now()->getTimestamp() + 300
             || ($event['type'] ?? null) !== 'message' || ($event['channel_type'] ?? null) !== 'im'
             || ! in_array($event['subtype'] ?? null, [null, 'file_share'], true)
             || ! self::humanMessage($event)) {
             return;
-        }
-        foreach (['team', 'user_team', 'source_team'] as $key) {
-            if (isset($event[$key]) && $event[$key] !== $connection->team_id) {
-                return;
-            }
         }
         $auth = $payload['authorizations'][0] ?? null;
         if (! is_array($auth) || ($auth['is_bot'] ?? null) !== true || ($auth['user_id'] ?? null) !== $connection->bot_user_id
@@ -134,20 +131,21 @@ final class SlackIntake
 
             return;
         }
-        self::enqueueFiles($connection, $link, $sender, $channel, $files);
+        self::enqueueFiles($connection, $link, $sender, $channel, $files, ($event['upload'] ?? true) === false ? $ts : null);
     }
 
     /** @param array<mixed> $message */
     public static function humanMessage(#[SensitiveParameter] array $message): bool
     {
         // 新規添付で空欄の識別子は未設定として扱う。所有者は files.info でも照合する。
-        $empty = ($message['upload'] ?? null) === true && ! empty($message['files']) ? [null, ''] : [null];
+        $empty = is_bool($message['upload'] ?? null) && ! empty($message['files']) ? [null, ''] : [null];
 
         return in_array($message['bot_id'] ?? null, $empty, true)
             && in_array($message['app_id'] ?? null, $empty, true)
             && ! isset($message['bot_profile']) && ! isset($message['edited'])
             && ($message['display_as_bot'] ?? false) === false && ($message['hidden'] ?? false) === false
-            && ($message['upload'] ?? true) === true
+            && (! array_key_exists('upload', $message) || $message['upload'] === true
+                || ($message['upload'] === false && SlackFirstShare::candidate($message)))
             && ! isset($message['forwarded_message']) && ! isset($message['forwarded_from'])
             && empty($message['attachments']);
     }
@@ -163,21 +161,36 @@ final class SlackIntake
     }
 
     /** @param array<mixed> $files */
-    public static function enqueueFiles(SlackConnection $connection, SlackLink $link, string $sender, string $channel, #[SensitiveParameter] array $files): void
+    public static function enqueueFiles(SlackConnection $connection, SlackLink $link, string $sender, string $channel, #[SensitiveParameter] array $files, ?string $firstShareTs = null): void
     {
         $ids = [];
         foreach ($files as $file) {
             $fileId = is_array($file) ? ($file['id'] ?? null) : null;
             if (! is_string($fileId) || ! preg_match('/\AF[A-Z0-9]{1,39}\z/', $fileId)
-                || (isset($file['user']) && $file['user'] !== $sender)) {
+                || (isset($file['user']) && $file['user'] !== $sender)
+                || ! SlackFirstShare::sameTeam($file, $connection->team_id)) {
                 ReplyToSlack::dispatch($connection->id, $channel, '受付できません。ご自身の写真かPDFを添付してください。');
 
                 return;
             }
-            $ids[$fileId] = true;
+            $share = null;
+            if ($firstShareTs !== null) {
+                $share = new SlackFirstShare($channel, $firstShareTs, $file['created']);
+                if (! $share->validFor($connection, $link, $channel)) {
+                    ReplyToSlack::dispatch($connection->id, $channel, '受付できません。連携後に端末から新しく添付し、5分以内に送信してください。');
+
+                    return;
+                }
+                if (! $share->samePost($file, $connection->team_id, $sender, allowOmission: true)) {
+                    ReplyToSlack::dispatch($connection->id, $channel, 'このDMだけへの新規添付と確認できませんでした。');
+
+                    return;
+                }
+            }
+            $ids[$fileId] = $share;
         }
-        foreach (array_keys($ids) as $fileId) {
-            ImportSlackFile::dispatch($connection->id, $link->id, $sender, $channel, $fileId);
+        foreach ($ids as $fileId => $share) {
+            ImportSlackFile::dispatch($connection->id, $link->id, $sender, $channel, $fileId, $share);
         }
     }
 

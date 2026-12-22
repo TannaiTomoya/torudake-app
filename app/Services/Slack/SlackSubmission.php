@@ -11,7 +11,6 @@ use App\Models\SlackLink;
 use App\Models\User;
 use App\Services\SubmitEvidence;
 use Illuminate\Support\Facades\DB;
-use SensitiveParameter;
 
 final class SlackSubmission
 {
@@ -21,24 +20,24 @@ final class SlackSubmission
         private readonly SubmitEvidence $submit,
     ) {}
 
-    public function receive(string $connectionId, string $linkId, string $sender, string $channel, string $fileId): void
+    public function receive(string $connectionId, string $linkId, string $sender, string $channel, string $fileId, ?SlackFirstShare $firstShare = null): void
     {
         $identity = DB::transaction(fn () => $this->identity($connectionId, $linkId, $sender));
-        if (! $identity) {
+        if (! $identity || ($firstShare && ! $firstShare->validFor($identity[0], $identity[2], $channel))) {
             return;
         }
         [$connection] = $identity;
         // Slackへの通信中はロックを保持しない。取得後にも本人・所属・世代を再照合。
-        $file = $this->client->download($connection->bot_token, $connection->team_id, $sender, $fileId);
+        $file = $this->client->download($connection->bot_token, $connection->team_id, $sender, $fileId, $firstShare);
         if (! $file) {
             ReplyToSlack::dispatch($connectionId, $channel, '受付できませんでした。ご自身のJPEG・PNG・WebP・PDFを1件10MB以内で送ってください。');
 
             return;
         }
         try {
-            DB::transaction(function () use ($connectionId, $linkId, $sender, $channel, $file): void {
+            DB::transaction(function () use ($connectionId, $linkId, $sender, $channel, $file, $firstShare): void {
                 $identity = $this->identity($connectionId, $linkId, $sender);
-                if (! $identity) {
+                if (! $identity || ($firstShare && ! $firstShare->validFor($identity[0], $identity[2], $channel))) {
                     return;
                 }
                 [$connection,$user] = $identity;
@@ -84,18 +83,13 @@ final class SlackSubmission
                 || ($message['channel'] ?? $channel) !== $channel
                 || ($message['channel_type'] ?? 'im') !== 'im'
                 || ($message['is_ext_shared_channel'] ?? false) !== false
-                || ! $this->sameTeam($message, $connection->team_id)) {
+                || ! SlackFirstShare::sameTeam($message, $connection->team_id)) {
                 ReplyToSlack::dispatch($connectionId, $channel, '再確認できません。このDMにご自身が送った投稿の番号を確認してください。');
 
                 return;
             }
             $files = $message['files'] ?? null;
-            if (($message['upload'] ?? null) === false) {
-                ReplyToSlack::dispatch($connectionId, $channel, '再確認ではSlackが再共有と判定した添付を受け付けられません。端末から新しく添付してください。');
-
-                return;
-            }
-            if (($message['upload'] ?? null) !== true) {
+            if (! is_bool($message['upload'] ?? null)) {
                 ReplyToSlack::dispatch($connectionId, $channel, '再確認では新規アップロードの印を確認できませんでした。端末から新しく添付してください。');
 
                 return;
@@ -109,7 +103,7 @@ final class SlackSubmission
             }
             foreach ($files as $file) {
                 $created = is_array($file) ? ($file['created'] ?? null) : null;
-                if (! is_array($file) || ($file['user'] ?? null) !== $sender || ! $this->sameTeam($file, $connection->team_id)
+                if (! is_array($file) || ($file['user'] ?? null) !== $sender || ! SlackFirstShare::sameTeam($file, $connection->team_id)
                     || ! is_int($created) || ! SlackIntake::withinWindow($connection, $link, $created.'.000000')
                     || $created > (int) $target + 5 || $created < (int) $target - 300) {
                     ReplyToSlack::dispatch($connectionId, $channel, '再確認で本人の新規添付と照合できませんでした。連携後に新しく添付した写真かPDFをご確認ください。');
@@ -117,20 +111,8 @@ final class SlackSubmission
                     return;
                 }
             }
-            SlackIntake::enqueueFiles($connection, $link, $sender, $channel, $files);
+            SlackIntake::enqueueFiles($connection, $link, $sender, $channel, $files, $message['upload'] ? null : $target);
         });
-    }
-
-    /** @param array<mixed> $record */
-    private function sameTeam(#[SensitiveParameter] array $record, string $team): bool
-    {
-        foreach (['team', 'team_id', 'source_team', 'user_team'] as $key) {
-            if (array_key_exists($key, $record) && $record[$key] !== $team) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /** @return array{SlackConnection,User,SlackLink}|null */

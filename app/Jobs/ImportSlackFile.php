@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\Slack\SlackFirstShare;
 use App\Services\Slack\SlackSubmission;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -26,12 +27,13 @@ final class ImportSlackFile implements ShouldBeEncrypted, ShouldQueue
         private readonly string $sender,
         private readonly string $channel,
         private readonly string $fileId,
+        private readonly ?SlackFirstShare $firstShare = null,
     ) {}
 
     public function handle(SlackSubmission $submission): void
     {
         try {
-            $submission->receive($this->connectionId, $this->linkId, $this->sender, $this->channel, $this->fileId);
+            $submission->receive($this->connectionId, $this->linkId, $this->sender, $this->channel, $this->fileId, $this->firstShare ?? null);
         } catch (Throwable) {
             throw new RuntimeException('帳票受付の処理を完了できませんでした。');
         }
