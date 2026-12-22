@@ -3,6 +3,7 @@
 namespace App\Services\Slack;
 
 use App\Jobs\ImportSlackFile;
+use App\Jobs\RecheckSlackAttachment;
 use App\Jobs\ReplyToSlack;
 use App\Models\AuditLog;
 use App\Models\Company;
@@ -78,9 +79,7 @@ final class SlackIntake
             || $posted > now()->getTimestamp() + 300 || min($posted, $at) < ($connection->created_at?->getTimestamp() ?? PHP_INT_MAX) || $at > now()->getTimestamp() + 300
             || ($event['type'] ?? null) !== 'message' || ($event['channel_type'] ?? null) !== 'im'
             || ! in_array($event['subtype'] ?? null, [null, 'file_share'], true)
-            || isset($event['bot_id']) || isset($event['bot_profile']) || isset($event['app_id'])
-            || ($event['display_as_bot'] ?? false) !== false || ($event['upload'] ?? true) !== true
-            || isset($event['edited']) || ($event['hidden'] ?? false) !== false) {
+            || ! self::humanMessage($event)) {
             return;
         }
         foreach (['team', 'user_team', 'source_team'] as $key) {
@@ -119,11 +118,53 @@ final class SlackIntake
 
             return;
         }
+        if ($files === [] && preg_match('/\A再確認[ 　]+p?([0-9]{10})([0-9]{6})\z/u', $text, $parts)) {
+            $target = $parts[1].'.'.$parts[2];
+            if (! self::withinWindow($connection, $link, $target) || strcmp($target, $ts) >= 0) {
+                ReplyToSlack::dispatch($connection->id, $channel, '再確認は連携後に投稿した直近24時間の添付が対象です。投稿番号を確認してください。');
+
+                return;
+            }
+            RecheckSlackAttachment::dispatch($connection->id, $link->id, $sender, $channel, $target);
+
+            return;
+        }
         if (! is_array($files) || ! array_is_list($files) || count($files) > 10 || $files === []) {
             ReplyToSlack::dispatch($connection->id, $channel, '連携済みです。写真かPDFを1回に10件まで、1件10MB以内で添付してください。');
 
             return;
         }
+        self::enqueueFiles($connection, $link, $sender, $channel, $files);
+    }
+
+    /** @param array<mixed> $message */
+    public static function humanMessage(#[SensitiveParameter] array $message): bool
+    {
+        // 新規添付で空欄の識別子は未設定として扱う。所有者は files.info でも照合する。
+        $empty = ($message['upload'] ?? null) === true && ! empty($message['files']) ? [null, ''] : [null];
+
+        return in_array($message['bot_id'] ?? null, $empty, true)
+            && in_array($message['app_id'] ?? null, $empty, true)
+            && ! isset($message['bot_profile']) && ! isset($message['edited'])
+            && ($message['display_as_bot'] ?? false) === false && ($message['hidden'] ?? false) === false
+            && ($message['upload'] ?? true) === true
+            && ! isset($message['forwarded_message']) && ! isset($message['forwarded_from'])
+            && empty($message['attachments']);
+    }
+
+    public static function withinWindow(SlackConnection $connection, SlackLink $link, string $ts): bool
+    {
+        $now = now()->getTimestamp();
+
+        return preg_match('/\A[0-9]{10}\.[0-9]{6}\z/', $ts) === 1
+            && (int) $ts > max($now - 86400, $connection->created_at?->getTimestamp() ?? PHP_INT_MAX,
+                $link->updated_at?->getTimestamp() ?? PHP_INT_MAX)
+            && (int) $ts <= $now;
+    }
+
+    /** @param array<mixed> $files */
+    public static function enqueueFiles(SlackConnection $connection, SlackLink $link, string $sender, string $channel, #[SensitiveParameter] array $files): void
+    {
         $ids = [];
         foreach ($files as $file) {
             $fileId = is_array($file) ? ($file['id'] ?? null) : null;

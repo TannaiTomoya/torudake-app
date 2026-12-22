@@ -115,6 +115,29 @@ final class SlackClient
         }
     }
 
+    /**
+     * 署名済みの本人DMで指定した時刻の1投稿に限定する。
+     *
+     * @return array<mixed>|null
+     */
+    public function attachmentMessage(#[SensitiveParameter] string $token, string $channel, string $ts): ?array
+    {
+        if (! preg_match('/\AD[A-Z0-9]{1,39}\z/', $channel) || ! preg_match('/\A[0-9]{10}\.[0-9]{6}\z/', $ts)) {
+            return null;
+        }
+        $messages = $this->api($token, 'conversations.history', [
+            'channel' => $channel, 'oldest' => $ts, 'latest' => $ts, 'inclusive' => 'true', 'limit' => '1',
+        ])?->json('messages');
+        if (! is_array($messages) || count($messages) !== 1 || ! is_array($messages[0] ?? null)
+            || ($messages[0]['ts'] ?? null) !== $ts) {
+            return null;
+        }
+        $message = $messages[0];
+        unset($message['text'], $message['blocks']);
+
+        return $message;
+    }
+
     private function client(#[SensitiveParameter] string $token): PendingRequest
     {
         return Http::withToken($token)->withoutRedirecting()->connectTimeout(4)->timeout(10);
@@ -127,7 +150,7 @@ final class SlackClient
         $request = $this->client($token)->acceptJson();
         try {
             $response = match ($method) {
-                'files.info' => $request->get($url, $data),
+                'files.info', 'conversations.history' => $request->get($url, $data),
                 'auth.test' => $request->asForm()->post($url),
                 default => $request->post($url, $data),
             };
