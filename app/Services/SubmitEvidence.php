@@ -99,6 +99,11 @@ class SubmitEvidence
             throw $e;
         }
 
+        // Slack等の外側の取引でカード作成が失敗したときは今回のファイルも戻す。
+        // 本番のdatabaseキューは同じ接続を使い、取引の確定前に他のワーカーには見えない。
+        if (DB::transactionLevel() > 0) {
+            DB::afterRollBack(static fn () => $disk->delete($storageKey));
+        }
         ProcessEvidenceWithAi::dispatch($source->id);
 
         return new SubmitResult(duplicate: false, source: $source, monthCount: $this->monthCount($company));

@@ -2,8 +2,10 @@
 
 use App\Models\Company;
 use App\Models\User;
+use App\Services\Slack\SlackAccess;
 use App\Services\SubmitEvidence;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -230,6 +232,13 @@ new #[Title('レシートを送る')] class extends Component {
     <p x-show="error" x-cloak x-text="error" class="rounded-lg bg-ng-soft p-3 text-note font-bold text-ng" role="alert"></p>
     {{-- 1 待ち --}}
     @if ($state === 'waiting')
+        @if (Route::has('company.slack') && auth()->user()?->can('submit', $company) && app(SlackAccess::class)->isTarget($company))
+            <a href="{{ route('company.slack', $company) }}" data-test="submit-slack"
+               class="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-line px-4 py-3 font-bold hover:bg-panel">
+                <span class="flex items-center gap-2"><flux:icon.chat-bubble-left-right variant="mini" /> Slackで送る</span>
+                <flux:icon.chevron-right variant="mini" />
+            </a>
+        @endif
         @if ($monthCount === 0)
             <ol class="space-y-1 rounded-2xl bg-panel p-4 text-body text-ink" data-test="first-guide">
                 <li>① レシートを撮る（何枚でも）</li>

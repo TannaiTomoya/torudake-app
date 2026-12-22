@@ -141,6 +141,12 @@ new #[Title('タスクボード')] class extends Component {
             });
         }
         $counts = (clone $query)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
+        $query->select(self::CARD_FIELDS);
+        if ($this->board === 'accounting' && Schema::hasColumn('office_tasks', 'slack_source_id')) {
+            // 経理専用のカードに、同じ会社に実在する原資料のIDだけを載せる。
+            $query->addSelect(['slack_source_id' => $this->company->sourceRecords()
+                ->select('source_records.id')->whereColumn('source_records.id', 'office_tasks.slack_source_id')]);
+        }
         $columns = [];
         foreach (self::COLUMNS as $key => $label) {
             $items = (clone $query)->where('status', $key);
@@ -150,8 +156,7 @@ new #[Title('タスクボード')] class extends Component {
             $columns[$key] = [
                 'label' => $label,
                 'total' => (int) ($counts[$key] ?? 0),
-                'cards' => $items->latest('updated_at')->latest('id')->limit($this->limits[$key] ?? 12)
-                    ->get(self::CARD_FIELDS),
+                'cards' => $items->latest('updated_at')->latest('id')->limit($this->limits[$key] ?? 12)->get(),
             ];
         }
 

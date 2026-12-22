@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
  *
  * @property string $id
  * @property string $company_id
+ * @property string|null $slack_source_id
  * @property string|null $repair_event_id
  * @property string $board
  * @property string $kind
@@ -28,7 +29,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
  */
-#[Hidden(['repair_event_id'])]
+#[Hidden(['repair_event_id', 'slack_source_id'])]
 class OfficeTask extends Model
 {
     use HasUuids, SoftDeletes;

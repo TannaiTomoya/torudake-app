@@ -3,9 +3,11 @@
 use App\Http\Controllers\EvidenceImageController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\SecurityQuestionController;
+use App\Http\Controllers\SlackSettingsController;
 use App\Http\Controllers\TrainingDataExportController;
 use App\Http\Controllers\TrialBalanceDownloadController;
 use App\Http\Controllers\WorkbookDownloadController;
+use App\Http\Middleware\SlackTarget;
 use App\Models\User;
 use App\Support\RepairWaitingLink;
 use Illuminate\Http\RedirectResponse;
@@ -73,6 +75,16 @@ Route::middleware(['auth', 'verified', 'company', 'security-answer'])
     ->group(function (): void {
         Route::livewire('/', 'pages::company.home')->can('viewHome', 'company')->name('home');
         Route::livewire('submit', 'pages::company.submit')->can('viewSubmit', 'company')->name('submit');
+        Route::middleware([SlackTarget::class, 'can:submit,company'])->group(function (): void {
+            Route::livewire('slack', 'pages::company.slack')->name('slack');
+            Route::post('slack/issue', [SlackSettingsController::class, 'issue'])->middleware('throttle:10,1')->name('slack.issue');
+            Route::post('slack/unlink', [SlackSettingsController::class, 'unlink'])->name('slack.unlink');
+            Route::middleware(['can:manageSlack,company', 'password.confirm'])->group(function (): void {
+                Route::livewire('slack/setup', 'pages::company.slack-setup')->name('slack.setup');
+                Route::post('slack/setup', [SlackSettingsController::class, 'configure'])->middleware('throttle:10,1')->name('slack.configure');
+                Route::post('slack/stop', [SlackSettingsController::class, 'stop'])->name('slack.stop');
+            });
+        });
         Route::livewire('sources', 'pages::company.sources.index')->can('viewSources', 'company')->name('sources.index');
         Route::livewire('sources/{source}', 'pages::company.sources.show')->can('editDraft', 'company')->name('sources.show');
         Route::livewire('tasks/{board}', 'pages::company.tasks')

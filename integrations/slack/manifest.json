@@ -1,0 +1,38 @@
+{
+  "display_information": {
+    "name": "丹内建機 帳票受付",
+    "description": "写真やPDFをDMで受け付け、帳簿のAI仕訳と経理専用タスクに連携します。",
+    "background_color": "#16464E"
+  },
+  "features": {
+    "app_home": {
+      "home_tab_enabled": false,
+      "messages_tab_enabled": true,
+      "messages_tab_read_only_enabled": false
+    },
+    "bot_user": {
+      "display_name": "tannai-receipts",
+      "always_online": false
+    }
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": [
+        "im:history",
+        "files:read",
+        "chat:write"
+      ]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "https://torudake-app.com/api/slack/events",
+      "bot_events": [
+        "message.im"
+      ]
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

@@ -26,7 +26,7 @@ class EnsureCompanyMember
 
         if ($membership !== null && $membership->submit_only) {
             $routeName = $request->route()?->getName();
-            if (! in_array($routeName, ['company.submit', 'company.evidences.image'], true)) {
+            if (! in_array($routeName, ['company.submit', 'company.evidences.image', 'company.slack', 'company.slack.issue', 'company.slack.unlink', 'company.slack.setup', 'company.slack.configure', 'company.slack.stop'], true)) {
                 abort(403);
             }
         }

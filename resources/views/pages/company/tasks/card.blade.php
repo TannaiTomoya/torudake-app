@@ -16,6 +16,12 @@
             <span class="block text-body text-ink-sub"><span class="mr-1 font-bold text-brand-ink">次</span>{{ $card->next_step }}</span>
         @endif
     </button>
+    @if ($finance && isset($card->slack_source_id))
+        <a href="{{ route('company.sources.show', [$company, $card->slack_source_id]) }}" wire:navigate
+           class="flex min-h-11 items-center gap-2 rounded-lg bg-panel px-3 font-bold text-brand-ink hover:underline" data-test="slack-source">
+            <flux:icon.document-text variant="mini" /> 原資料と仕訳を開く
+        </a>
+    @endif
     <div class="flex flex-wrap items-center gap-2 text-note text-ink-sub">
         <span class="inline-flex min-w-0 items-center gap-1 wrap-anywhere"><flux:icon.user variant="micro" class="shrink-0" />{{ $card->assignee ?: '担当未定' }}</span>
         @if ($card->due_date)

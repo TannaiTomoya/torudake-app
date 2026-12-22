@@ -23,6 +23,11 @@ class CompanyPolicy
         return $this->activeMembership($user, $company) !== null;
     }
 
+    public function manageSlack(User $user, Company $company): bool
+    {
+        return $this->canManageBoard($user, $company, [Role::Owner]);
+    }
+
     public function manageTasks(User $user, Company $company): bool
     {
         return $this->canManageBoard($user, $company, [Role::Owner, Role::Admin, Role::Editor]);
