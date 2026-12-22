@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\SourceStatus;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\OfficeTask;
@@ -76,6 +77,29 @@ class OfficeTasks
             }
             $task->status = $status;
             $this->save($task, $user, 'office_task.move');
+        });
+    }
+
+    /** 原資料の確定・対象外と同じトランザクションで、処理した本人の権限で完了する。 */
+    public function completeSlackReceipt(Company $company, User $actor, string $sourceId): void
+    {
+        // 管理者・承認者は原資料を処理できるが、経理ボードは操作できない。
+        if (Auth::id() !== $actor->id || Gate::denies('manageAccountingTasks', $company)) {
+            return;
+        }
+
+        $this->write($company, 'accounting', function (User $user) use ($company, $sourceId): void {
+            $processed = $company->sourceRecords()->select('id')->whereKey($sourceId)
+                ->whereIn('status', [SourceStatus::Confirmed, SourceStatus::Ignored]);
+            $task = $this->scoped($company, 'accounting')
+                ->whereIn('slack_source_id', $processed)
+                ->lockForUpdate()->first();
+            if ($task === null) {
+                return;
+            }
+
+            $task->status = 'done';
+            $this->save($task, $user, 'office_task.slack_complete');
         });
     }
 

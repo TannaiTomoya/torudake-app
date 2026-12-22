@@ -16,6 +16,8 @@ use Illuminate\Validation\ValidationException;
  */
 class IgnoreSourceService
 {
+    public function __construct(private readonly OfficeTasks $tasks) {}
+
     public function ignore(Company $company, User $user, string $sourceId, string $reason): SourceRecord
     {
         $reason = trim($reason);
@@ -52,6 +54,8 @@ class IgnoreSourceService
             if ($entry !== null && $entry->status === EntryStatus::Draft) {
                 $entry->delete();
             }
+
+            $this->tasks->completeSlackReceipt($company, $user, $source->id);
 
             AuditLog::record(
                 user: $user,

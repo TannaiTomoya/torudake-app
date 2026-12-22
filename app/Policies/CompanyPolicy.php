@@ -6,6 +6,7 @@ use App\Enums\Role;
 use App\Models\Company;
 use App\Models\Membership;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 class CompanyPolicy
 {
@@ -35,13 +36,16 @@ class CompanyPolicy
 
     public function manageAccountingTasks(User $user, Company $company): bool
     {
-        return $this->canManageBoard($user, $company, [Role::Owner, Role::Editor]);
+        // 仕訳の処理中に役割が変わった場合も、以前の読み取り結果で経理カードを更新しない。
+        return $this->canManageBoard($user, $company, [Role::Owner, Role::Editor], lock: DB::transactionLevel() > 0);
     }
 
     /** @param list<Role> $roles */
-    private function canManageBoard(User $user, Company $company, array $roles): bool
+    private function canManageBoard(User $user, Company $company, array $roles, bool $lock = false): bool
     {
-        $membership = $this->activeMembership($user, $company);
+        $membership = $lock
+            ? $company->memberships()->where('user_id', $user->id)->whereNull('disabled_at')->lockForUpdate()->first()
+            : $this->activeMembership($user, $company);
 
         return $user->hasVerifiedEmail()
             && $membership !== null

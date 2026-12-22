@@ -41,6 +41,7 @@ class ConfirmEntryService
         private readonly DuplicateCandidateMatcher $duplicateMatcher,
         private readonly WorkbookService $workbook,
         private readonly EntryRecommender $recommender,
+        private readonly OfficeTasks $tasks,
     ) {}
 
     public function confirm(Company $company, User $user, string $sourceId, ConfirmEntryInput $input): JournalEntry
@@ -166,14 +167,16 @@ class ConfirmEntryService
                 'concern_flags' => $this->concernRules->for($company, $amountYen, $entry->ai_check, $corrected, $amountMissing, $balance, $duplicates->concerning() !== []),
             ])->save();
 
-            $entry->sources()->lockForUpdate()->get()->each(function (SourceRecord $linked) use ($date, $amountYen, $input): void {
+            $linkedSources = $company->sourceRecords()->where('journal_entry_id', $entry->id)->lockForUpdate()->get();
+            foreach ($linkedSources as $linked) {
                 $linked->forceFill([
                     'status' => SourceStatus::Confirmed,
                     'occurred_on' => $date,
                     'amount_yen' => $amountYen,
                     'vendor' => $input->vendor,
                 ])->save();
-            });
+                $this->tasks->completeSlackReceipt($company, $user, $linked->id);
+            }
 
             $confirmations = $this->recordReadingConfirmations($company, $user, $entry, $review, $before, $after, $dateConfirmed);
 

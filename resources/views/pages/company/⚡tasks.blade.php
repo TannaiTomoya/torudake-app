@@ -322,7 +322,7 @@ new #[Title('タスクボード')] class extends Component {
     </div>
     <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-note text-ink-sub">
         @if ($finance)
-            <span>社長と経理だけに表示。完了後も仕訳は別途保存してください。</span>
+            <span>社長と経理だけに表示。仕訳を確定するか原資料を対象外にすると、紐づくカードは自動で完了します。カードを手動で完了にしても仕訳は確定しません。</span>
             <a wire:navigate href="{{ route('company.submit', $company) }}" class="font-bold text-brand-ink underline">写真・PDFを送る</a>
             <a wire:navigate href="{{ route('company.sources.index', $company) }}" class="font-bold text-brand-ink underline">下書きを確認</a>
             <a wire:navigate href="{{ route('company.entries.index', [$company, 'view' => 'books']) }}" class="font-bold text-brand-ink underline">補助簿一覧</a>
